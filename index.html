@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Muscle Log - 筋トレ記録</title>
+    <!-- Tailwind CSS (スタイリング用) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons (アイコン用) -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* アニメーション定義 */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fadeIn {
+            animation: fadeIn 0.3s ease-out forwards;
+        }
+        /* グラフのアニメーション */
+        .bar-grow {
+            transition: height 1s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        /* スクロールバーのカスタマイズ（任意） */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        .dashed-border {
+            background-image: url("data:image/svg+xml,%3csvg width='100%25' height='100%25' xmlns='http://www.w3.org/2000/svg'%3e%3crect width='100%25' height='100%25' fill='none' rx='8' ry='8' stroke='%233B82F6' stroke-width='2' stroke-dasharray='6%2c 14' stroke-dashoffset='0' stroke-linecap='square'/%3e%3c/svg%3e");
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 font-sans text-slate-800 pb-24 md:pb-0">
+
+    <!-- 通知バナー -->
+    <div id="notification-banner" class="fixed top-4 left-1/2 transform -translate-x-1/2 px-6 py-3 rounded-full shadow-lg z-50 transition-all hidden"></div>
+
+    <!-- ヘッダー -->
+    <header class="bg-slate-900 text-white p-4 shadow-md sticky top-0 z-40">
+        <div class="max-w-2xl mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-2">
+                <i data-lucide="activity" class="text-blue-400"></i>
+                <h1 class="text-xl font-bold tracking-tight">Muscle Log</h1>
+            </div>
+            <div class="text-sm text-slate-400" id="current-date-display"></div>
+        </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main id="app-container" class="max-w-2xl mx-auto p-4 min-h-[calc(100vh-140px)]">
+        <!-- ここにJavaScriptでコンテンツを描画します -->
+    </main>
+
+    <!-- デスクトップ用ナビゲーション (画面右上に固定) -->
+    <div class="hidden md:block fixed top-24 right-8 z-50">
+        <div class="bg-white p-1 rounded-lg shadow-md border border-slate-200 flex flex-col gap-1">
+            <button onclick="app.setView('record')" class="nav-btn-desktop p-3 rounded-md transition-all" id="nav-d-record" title="記録">
+                <i data-lucide="dumbbell"></i>
+            </button>
+            <button onclick="app.setView('history')" class="nav-btn-desktop p-3 rounded-md transition-all" id="nav-d-history" title="履歴">
+                <i data-lucide="history"></i>
+            </button>
+            <button onclick="app.setView('analysis')" class="nav-btn-desktop p-3 rounded-md transition-all" id="nav-d-analysis" title="分析">
+                <i data-lucide="bar-chart-2"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- モバイル用ボトムナビゲーション -->
+    <nav class="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 px-6 py-2 md:hidden z-50">
+        <div class="flex justify-around items-center">
+            <button onclick="app.setView('record')" class="nav-btn-mobile flex flex-col items-center gap-1 p-2 rounded-lg transition-colors" id="nav-m-record">
+                <i data-lucide="dumbbell" size="24"></i>
+                <span class="text-[10px] font-medium">記録</span>
+            </button>
+            <button onclick="app.setView('history')" class="nav-btn-mobile flex flex-col items-center gap-1 p-2 rounded-lg transition-colors" id="nav-m-history">
+                <i data-lucide="history" size="24"></i>
+                <span class="text-[10px] font-medium">履歴</span>
+            </button>
+            <button onclick="app.setView('analysis')" class="nav-btn-mobile flex flex-col items-center gap-1 p-2 rounded-lg transition-colors" id="nav-m-analysis">
+                <i data-lucide="bar-chart-2" size="24"></i>
+                <span class="text-[10px] font-medium">分析</span>
+            </button>
+        </div>
+    </nav>
+
+    <script>
+        // --- 定数・初期設定 ---
+        const MUSCLE_TARGETS = ['胸', '背中', '脚', '肩', '腕', '腹', '有酸素', 'その他'];
+        
+        // --- アプリケーションの状態管理クラス ---
+        class WorkoutApp {
+            constructor() {
+                const now = new Date();
+                this.state = {
+                    view: 'record', // 'record', 'history', 'analysis'
+                    history: [],
+                    // 現在の入力中のデータ
+                    currentDate: now.toISOString().split('T')[0],
+                    exercises: [
+                        { id: Date.now(), name: 'ベンチプレス', target: '胸', sets: [{ id: Date.now() + 1, weight: '', reps: '' }] }
+                    ],
+                    // 年間表示用の選択年
+                    selectedYear: now.getFullYear()
+                };
+
+                // 初期化
+                this.loadData();
+                this.initDateDisplay();
+                this.render();
+            }
+
+            // --- データ操作 ---
+
+            loadData() {
+                const savedHistory = localStorage.getItem('workout_history');
+                if (savedHistory) {
+                    this.state.history = JSON.parse(savedHistory);
+                }
+            }
+
+            saveData() {
+                localStorage.setItem('workout_history', JSON.stringify(this.state.history));
+            }
+
+            // データから存在する年の一覧を取得（降順）
+            getAvailableYears() {
+                const years = new Set(this.state.history.map(item => new Date(item.date).getFullYear()));
+                // 現在の年も必ず含める
+                years.add(new Date().getFullYear());
+                return Array.from(years).sort((a, b) => b - a);
+            }
+
+            // --- ビュー操作 ---
+
+            setView(viewName) {
+                this.state.view = viewName;
+                this.render();
+            }
+
+            setYear(year) {
+                this.state.selectedYear = parseInt(year);
+                this.render();
+            }
+
+            // --- ロジック: Record画面 ---
+
+            addExercise() {
+                this.state.exercises.push({
+                    id: Date.now(),
+                    name: '',
+                    target: '胸',
+                    sets: [{ id: Date.now() + 1, weight: '', reps: '' }]
+                });
+                this.render();
+            }
+
+            removeExercise(exId) {
+                this.state.exercises = this.state.exercises.filter(ex => ex.id !== exId);
+                this.render();
+            }
+
+            addSet(exId) {
+                const ex = this.state.exercises.find(e => e.id === exId);
+                if (ex) {
+                    const lastSet = ex.sets[ex.sets.length - 1];
+                    ex.sets.push({
+                        id: Date.now(),
+                        weight: lastSet ? lastSet.weight : '',
+                        reps: lastSet ? lastSet.reps : ''
+                    });
+                    this.render();
+                }
+            }
+
+            removeSet(exId, setId) {
+                const ex = this.state.exercises.find(e => e.id === exId);
+                if (ex) {
+                    ex.sets = ex.sets.filter(s => s.id !== setId);
+                    this.render();
+                }
+            }
+
+            // 入力値の更新（再レンダリングなしでDOMとステートを同期）
+            updateInput(type, id, value, parentId = null) {
+                if (type === 'date') {
+                    this.state.currentDate = value;
+                } else if (type === 'exName') {
+                    const ex = this.state.exercises.find(e => e.id === id);
+                    if (ex) ex.name = value;
+                } else if (type === 'exTarget') {
+                    const ex = this.state.exercises.find(e => e.id === id);
+                    if (ex) ex.target = value;
+                } else if (type === 'setWeight') {
+                    const ex = this.state.exercises.find(e => e.id === parentId);
+                    const set = ex.sets.find(s => s.id === id);
+                    if (set) set.weight = value;
+                } else if (type === 'setReps') {
+                    const ex = this.state.exercises.find(e => e.id === parentId);
+                    const set = ex.sets.find(s => s.id === id);
+                    if (set) set.reps = value;
+                }
+            }
+
+            saveWorkout() {
+                const validExercises = this.state.exercises.filter(ex => ex.name.trim() !== '');
+                if (validExercises.length === 0) {
+                    this.showNotification('error', '種目名を入力してください');
+                    return;
+                }
+
+                // ディープコピーを作成して保存
+                const newSession = {
+                    id: Date.now(),
+                    date: this.state.currentDate,
+                    exercises: JSON.parse(JSON.stringify(validExercises))
+                };
+
+                this.state.history.unshift(newSession); // 先頭に追加
+                this.saveData();
+
+                // フォームのリセット
+                this.state.exercises = [{ id: Date.now(), name: '', target: '胸', sets: [{ id: Date.now() + 1, weight: '', reps: '' }] }];
+                
+                this.showNotification('success', 'トレーニングを記録しました！');
+                this.setView('history');
+            }
+
+            // --- ロジック: History画面 ---
+
+            deleteHistoryItem(sessionId) {
+                if (confirm('この記録を削除してもよろしいですか？')) {
+                    this.state.history = this.state.history.filter(h => h.id !== sessionId);
+                    this.saveData();
+                    this.render();
+                }
+            }
+
+            toggleHistoryDetail(sessionId) {
+                const detailEl = document.getElementById(`history-detail-${sessionId}`);
+                const iconEl = document.getElementById(`history-icon-${sessionId}`);
+                if (detailEl.classList.contains('hidden')) {
+                    detailEl.classList.remove('hidden');
+                    iconEl.innerHTML = '<polyline points="18 15 12 9 6 15"></polyline>'; // ChevronUp
+                } else {
+                    detailEl.classList.add('hidden');
+                    iconEl.innerHTML = '<polyline points="6 9 12 15 18 9"></polyline>'; // ChevronDown
+                }
+                lucide.createIcons();
+            }
+
+            // --- UI ユーティリティ ---
+
+            initDateDisplay() {
+                const dateEl = document.getElementById('current-date-display');
+                const now = new Date();
+                const options = { weekday: 'short', month: 'short', day: 'numeric' };
+                dateEl.textContent = now.toLocaleDateString('ja-JP', options);
+            }
+
+            showNotification(type, message) {
+                const banner = document.getElementById('notification-banner');
+                banner.className = `fixed top-4 left-1/2 transform -translate-x-1/2 px-6 py-3 rounded-full shadow-lg z-50 transition-all ${type === 'success' ? 'bg-green-500 text-white' : 'bg-red-500 text-white'}`;
+                banner.textContent = message;
+                banner.classList.remove('hidden');
+                setTimeout(() => {
+                    banner.classList.add('hidden');
+                }, 3000);
+            }
+
+            // 年選択UIの生成
+            generateYearSelector() {
+                const years = this.getAvailableYears();
+                return `
+                    <div class="flex items-center justify-end mb-4">
+                        <div class="relative">
+                            <select onchange="app.setYear(this.value)" class="appearance-none bg-white border border-slate-300 text-slate-700 py-2 pl-4 pr-8 rounded-lg leading-tight focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm font-bold">
+                                ${years.map(year => `<option value="${year}" ${year === this.state.selectedYear ? 'selected' : ''}>${year}年</option>`).join('')}
+                            </select>
+                            <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-slate-700">
+                                <svg class="fill-current h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path d="M9.293 12.95l.707.707L15.657 8l-1.414-1.414L10 10.828 5.757 6.586 4.343 8z"/></svg>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            // --- レンダリング (メイン) ---
+
+            render() {
+                this.updateNavStyles();
+                const container = document.getElementById('app-container');
+                container.innerHTML = '';
+
+                if (this.state.view === 'record') {
+                    this.renderRecordView(container);
+                } else if (this.state.view === 'history') {
+                    this.renderHistoryView(container);
+                } else if (this.state.view === 'analysis') {
+                    this.renderAnalysisView(container);
+                }
+
+                // アイコンの再生成
+                lucide.createIcons();
+            }
+
+            updateNavStyles() {
+                // デスクトップ
+                document.querySelectorAll('.nav-btn-desktop').forEach(btn => {
+                    btn.className = `nav-btn-desktop p-3 rounded-md transition-all text-slate-400 hover:bg-slate-50`;
+                });
+                const activeDesktop = document.getElementById(`nav-d-${this.state.view}`);
+                if (activeDesktop) activeDesktop.className = `nav-btn-desktop p-3 rounded-md transition-all bg-blue-100 text-blue-700`;
+
+                // モバイル
+                document.querySelectorAll('.nav-btn-mobile').forEach(btn => {
+                    btn.className = `nav-btn-mobile flex flex-col items-center gap-1 p-2 rounded-lg transition-colors text-slate-400 hover:text-slate-600`;
+                });
+                const activeMobile = document.getElementById(`nav-m-${this.state.view}`);
+                if (activeMobile) activeMobile.className = `nav-btn-mobile flex flex-col items-center gap-1 p-2 rounded-lg transition-colors text-blue-600`;
+            }
+
+            // --- レンダリング (各画面) ---
+
+            renderRecordView(container) {
+                let html = `
+                <div class="space-y-6 animate-fadeIn">
+                    <div class="flex items-center justify-between bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                        <label class="text-sm font-semibold text-slate-500">日付</label>
+                        <input type="date" value="${this.state.currentDate}" 
+                            onchange="app.updateInput('date', null, this.value)"
+                            class="bg-slate-100 rounded-lg px-3 py-1 text-slate-800 outline-none focus:ring-2 focus:ring-blue-400">
+                    </div>`;
+
+                this.state.exercises.forEach((ex, index) => {
+                    html += `
+                    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                        <div class="p-4 bg-slate-50 border-b border-slate-100 flex flex-col gap-3">
+                            <div class="flex justify-between items-start gap-2">
+                                <div class="flex-1 space-y-2">
+                                    <div class="flex justify-between items-center">
+                                        <label class="text-xs font-bold text-slate-400 uppercase">種目名 ${index + 1}</label>
+                                    </div>
+                                    <input type="text" placeholder="例: ベンチプレス" value="${ex.name}"
+                                        oninput="app.updateInput('exName', ${ex.id}, this.value)"
+                                        class="w-full text-lg font-bold bg-transparent border-b-2 border-transparent hover:border-slate-300 focus:border-blue-500 outline-none transition-colors placeholder-slate-300">
+                                </div>
+                                <button onclick="app.removeExercise(${ex.id})" class="text-slate-400 hover:text-red-500 p-2">
+                                    <i data-lucide="trash-2" width="18" height="18"></i>
+                                </button>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs font-semibold text-slate-500 bg-slate-200 px-2 py-1 rounded">部位</span>
+                                <select onchange="app.updateInput('exTarget', ${ex.id}, this.value)"
+                                    class="text-sm bg-white border border-slate-300 rounded px-2 py-1 focus:outline-none focus:border-blue-500">
+                                    ${MUSCLE_TARGETS.map(t => `<option value="${t}" ${ex.target === t ? 'selected' : ''}>${t}</option>`).join('')}
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="p-4 space-y-3">
+                            <div class="grid grid-cols-10 gap-2 text-xs text-center font-semibold text-slate-400 mb-1">
+                                <div class="col-span-2">セット</div>
+                                <div class="col-span-3">kg</div>
+                                <div class="col-span-3">回</div>
+                                <div class="col-span-2"></div>
+                            </div>`;
+
+                    ex.sets.forEach((set, sIndex) => {
+                        html += `
+                            <div class="grid grid-cols-10 gap-2 items-center">
+                                <div class="col-span-2 flex justify-center">
+                                    <span class="w-6 h-6 flex items-center justify-center bg-slate-200 text-slate-600 rounded-full text-xs font-bold">${sIndex + 1}</span>
+                                </div>
+                                <div class="col-span-3">
+                                    <input type="number" placeholder="0" value="${set.weight}"
+                                        oninput="app.updateInput('setWeight', ${set.id}, this.value, ${ex.id})"
+                                        class="w-full bg-slate-100 rounded-lg py-2 text-center font-mono focus:ring-2 focus:ring-blue-400 outline-none">
+                                </div>
+                                <div class="col-span-3">
+                                    <input type="number" placeholder="0" value="${set.reps}"
+                                        oninput="app.updateInput('setReps', ${set.id}, this.value, ${ex.id})"
+                                        class="w-full bg-slate-100 rounded-lg py-2 text-center font-mono focus:ring-2 focus:ring-blue-400 outline-none">
+                                </div>
+                                <div class="col-span-2 flex justify-center">
+                                    ${ex.sets.length > 1 ? `
+                                    <button onclick="app.removeSet(${ex.id}, ${set.id})" class="text-slate-300 hover:text-red-400">
+                                        <i data-lucide="trash-2" width="16" height="16"></i>
+                                    </button>` : ''}
+                                </div>
+                            </div>`;
+                    });
+
+                    html += `
+                            <button onclick="app.addSet(${ex.id})" class="w-full mt-2 py-2 flex items-center justify-center gap-1 text-sm font-medium text-blue-500 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors dashed-border">
+                                <i data-lucide="plus" width="16" height="16"></i> セットを追加
+                            </button>
+                        </div>
+                    </div>`;
+                });
+
+                html += `
+                    <div class="flex flex-col gap-3 pt-4">
+                        <button onclick="app.addExercise()" class="w-full py-3 bg-white border-2 border-dashed border-slate-300 text-slate-500 font-semibold rounded-xl hover:border-blue-400 hover:text-blue-500 transition-all flex items-center justify-center gap-2">
+                            <i data-lucide="plus" width="20" height="20"></i> 新しい種目を追加
+                        </button>
+                        <button onclick="app.saveWorkout()" class="w-full py-4 bg-blue-600 text-white font-bold text-lg rounded-xl shadow-lg shadow-blue-200 hover:bg-blue-700 active:scale-95 transition-all flex items-center justify-center gap-2 mt-4">
+                            <i data-lucide="save" width="20" height="20"></i> トレーニングを記録
+                        </button>
+                    </div>
+                </div>`;
+
+                container.innerHTML = html;
+            }
+
+            renderHistoryView(container) {
+                // 選択された年でフィルタリング
+                const filteredHistory = this.state.history.filter(session => {
+                    const sessionYear = new Date(session.date).getFullYear();
+                    return sessionYear === this.state.selectedYear;
+                });
+
+                let html = `
+                    <div class="space-y-4 animate-fadeIn">
+                        <div class="flex justify-between items-end mb-4 px-2">
+                            <h2 class="text-xl font-bold text-slate-800">履歴一覧</h2>
+                            ${this.generateYearSelector()} 
+                        </div>`;
+
+                if (filteredHistory.length === 0) {
+                    html += `
+                        <div class="text-center py-20 bg-white rounded-2xl shadow-sm border border-slate-100">
+                            <div class="flex justify-center mb-4"><i data-lucide="dumbbell" class="w-16 h-16 text-slate-200" width="64" height="64"></i></div>
+                            <p class="text-slate-400 font-medium">${this.state.selectedYear}年の記録はありません。</p>
+                        </div>
+                    </div>`;
+                    container.innerHTML = html;
+                    return;
+                }
+
+                filteredHistory.forEach(session => {
+                    // ボリューム計算
+                    const totalVolume = session.exercises.reduce((acc, ex) => {
+                        return acc + ex.sets.reduce((sAcc, set) => sAcc + (Number(set.weight||0) * Number(set.reps||0)), 0);
+                    }, 0);
+                    const dateStr = new Date(session.date).toLocaleDateString('ja-JP', { month: 'long', day: 'numeric', weekday: 'short' });
+
+                    html += `
+                    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden transition-all hover:shadow-md">
+                        <div class="p-4 flex items-center justify-between cursor-pointer bg-white hover:bg-slate-50 transition-colors"
+                             onclick="app.toggleHistoryDetail(${session.id})">
+                            <div class="flex items-center gap-4">
+                                <div class="bg-blue-100 text-blue-600 p-3 rounded-lg">
+                                    <i data-lucide="calendar" width="20" height="20"></i>
+                                </div>
+                                <div>
+                                    <div class="font-bold text-slate-800">${dateStr}</div>
+                                    <div class="text-xs text-slate-500 mt-1">${session.exercises.length} 種目 • 合計 ${totalVolume.toLocaleString()}kg</div>
+                                </div>
+                            </div>
+                            <div class="text-slate-400">
+                                <svg id="history-icon-${session.id}" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                            </div>
+                        </div>
+
+                        <div id="history-detail-${session.id}" class="hidden bg-slate-50 border-t border-slate-100 p-4 animate-fadeIn">
+                            <div class="space-y-4">`;
+                    
+                    session.exercises.forEach(ex => {
+                        html += `
+                            <div class="text-sm">
+                                <div class="font-bold text-slate-700 mb-1 flex items-center gap-2">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
+                                    <span>${ex.name || '名称未設定'}</span>
+                                    <span class="text-[10px] bg-slate-200 text-slate-500 px-2 py-0.5 rounded-full font-normal">${ex.target || '未設定'}</span>
+                                </div>
+                                <div class="pl-4 text-slate-500 space-y-1">`;
+                        ex.sets.forEach((set, j) => {
+                            html += `
+                                    <div class="flex justify-between border-b border-slate-200 last:border-0 py-1">
+                                        <span>Set ${j + 1}</span>
+                                        <span class="font-mono text-slate-700">${set.weight}kg × ${set.reps}回</span>
+                                    </div>`;
+                        });
+                        html += `</div></div>`;
+                    });
+
+                    html += `
+                            </div>
+                            <div class="mt-4 pt-3 border-t border-slate-200 flex justify-end">
+                                <button onclick="app.deleteHistoryItem(${session.id})" class="text-xs text-red-400 hover:text-red-600 flex items-center gap-1 px-3 py-1 rounded-md hover:bg-red-50 transition-colors">
+                                    <i data-lucide="trash-2" width="14" height="14"></i> 履歴から削除
+                                </button>
+                            </div>
+                        </div>
+                    </div>`;
+                });
+
+                html += `</div>`;
+                container.innerHTML = html;
+            }
+
+            renderAnalysisView(container) {
+                // --- データ集計（選択年のみ） ---
+                const selectedYear = this.state.selectedYear;
+                const monthlyVolume = new Array(12).fill(0); // 0~11月
+                const muscleMap = {};
+                let totalVolumeAll = 0;
+
+                let hasDataForYear = false;
+
+                this.state.history.forEach(session => {
+                    const date = new Date(session.date);
+                    if (date.getFullYear() !== selectedYear) return;
+                    
+                    hasDataForYear = true;
+                    const month = date.getMonth(); // 0-11
+
+                    // セッションごとのボリューム計算
+                    const sessionVol = session.exercises.reduce((acc, ex) => {
+                        const exVol = ex.sets.reduce((s, set) => s + (Number(set.weight||0)*Number(set.reps||0)), 0);
+                        
+                        // 部位ごとの集計
+                        const target = ex.target || '未設定';
+                        muscleMap[target] = (muscleMap[target] || 0) + exVol;
+                        totalVolumeAll += exVol;
+
+                        return acc + exVol;
+                    }, 0);
+                    
+                    // 月ごとの集計
+                    monthlyVolume[month] += sessionVol;
+                });
+
+                // --- 描画開始 ---
+                let html = `<div class="space-y-6 animate-fadeIn pb-6">`;
+                
+                // ヘッダーと年選択
+                html += `
+                    <div class="flex justify-between items-end mb-2">
+                        <h2 class="text-xl font-bold text-slate-800">分析レポート</h2>
+                        ${this.generateYearSelector()}
+                    </div>
+                `;
+
+                if (!hasDataForYear) {
+                     html += `
+                        <div class="text-center py-20 bg-white rounded-2xl shadow-sm border border-slate-100">
+                            <div class="flex justify-center mb-4"><i data-lucide="bar-chart-2" class="w-16 h-16 text-slate-200" width="64" height="64"></i></div>
+                            <p class="text-slate-400 font-medium">${selectedYear}年のデータはありません。</p>
+                        </div>
+                    </div>`;
+                    container.innerHTML = html;
+                    return;
+                }
+
+                // グラフデータの準備
+                const maxVolume = Math.max(...monthlyVolume, 100);
+
+                // 月別ボリュームグラフ
+                html += `
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <h2 class="text-lg font-bold text-slate-800 mb-2 flex items-center gap-2">
+                        <i data-lucide="activity" class="text-blue-500" width="20" height="20"></i> 年間総負荷量推移
+                    </h2>
+                    <p class="text-xs text-slate-400 mb-6">※ ${selectedYear}年 1月〜12月の月別合計</p>
+                    <div class="h-48 flex items-end justify-between gap-1">`;
+                
+                monthlyVolume.forEach((vol, index) => {
+                    const heightPct = (vol / maxVolume) * 100;
+                    // 月ラベル（1月, 2月...）
+                    const monthLabel = `${index + 1}月`;
+                    // ツールチップ用
+                    const tooltipText = `${monthLabel}: ${vol.toLocaleString()} kg`;
+                    
+                    html += `
+                        <div class="flex flex-col items-center flex-1 group">
+                            <div class="relative w-full flex justify-center items-end h-full">
+                                <div class="absolute bottom-full mb-2 opacity-0 group-hover:opacity-100 transition-opacity bg-slate-800 text-white text-xs py-1 px-2 rounded pointer-events-none whitespace-nowrap z-10">
+                                    ${tooltipText}
+                                </div>
+                                <div class="w-full max-w-[20px] bg-blue-500 rounded-t-sm hover:bg-blue-600 transition-all bar-grow" style="height: ${heightPct}%; min-height: 4px;"></div>
+                            </div>
+                            <div class="mt-2 text-[10px] text-slate-500 font-medium sm:rotate-0 sm:translate-y-0 sm:origin-center">
+                                ${index + 1}
+                            </div>
+                        </div>`;
+                });
+                html += `</div></div>`;
+
+                // 部位バランス用データ準備
+                const muscleData = Object.keys(muscleMap).map(target => ({
+                    target,
+                    volume: muscleMap[target],
+                    percentage: totalVolumeAll > 0 ? (muscleMap[target] / totalVolumeAll) * 100 : 0
+                })).sort((a, b) => b.volume - a.volume);
+
+                // 部位バランスグラフ
+                html += `
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <h2 class="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
+                        <i data-lucide="pie-chart" class="text-purple-500" width="20" height="20"></i> 年間部位別バランス
+                    </h2>
+                    <div class="space-y-4">`;
+                
+                muscleData.forEach(d => {
+                    html += `
+                        <div>
+                            <div class="flex justify-between text-sm mb-1">
+                                <span class="font-bold text-slate-700">${d.target}</span>
+                                <span class="text-slate-500">${Math.round(d.percentage)}% (${d.volume.toLocaleString()}kg)</span>
+                            </div>
+                            <div class="w-full bg-slate-100 rounded-full h-3 overflow-hidden">
+                                <div class="h-full rounded-full bg-purple-500 bar-grow" style="width: ${d.percentage}%"></div>
+                            </div>
+                        </div>`;
+                });
+
+                html += `</div></div>`;
+
+                html += `</div>`;
+                container.innerHTML = html;
+            }
+        }
+
+        // --- アプリ起動 ---
+        const app = new WorkoutApp();
+
+    </script>
+</body>
+</html>
